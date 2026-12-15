@@ -1,16 +1,16 @@
-## Local Deployment of `qwen3:4b` using Ollama
+## Local Deployment of `qwen3:4b` with Ollama
 
-Below is an example using macOS; steps for other desktop systems are similar.
+Below is an example using macOS; the steps for other desktop systems are similar.
 
 ### 1. Install Ollama
 
-- **Visit official website**: `https://ollama.com`
-- **Download and install** the package for your system (macOS/Windows/Linux)
-- After installation, the `ollama` command is available in the terminal
+- **Visit the official site**: `https://ollama.com`
+- **Download and install** the installer package for your system (macOS/Windows/Linux)
+- After the installation completes, the `ollama` command is available in the terminal
 
-### 2. Download `qwen3:4b` Model
+### 2. Download the `qwen3:4b` model
 
-Execute in terminal:
+Run this in the terminal:
 
 ```bash
 ollama pull qwen3:4b
@@ -18,25 +18,25 @@ ollama pull qwen3:4b
 
 Wait for the model download to complete.
 
-### 3. Start Ollama Service
+### 3. Start the Ollama service
 
-#### 3.1 Local Use Only
+#### 3.1 Local use only
 
 ```bash
-ollama serve
+OLLAMA_HOST=127.0.0.1:11435 ollama serve
 ```
 
-By default, the HTTP interface is exposed at `http://127.0.0.1:11434`.
+This command provides the HTTP interface at `http://127.0.0.1:11435`, which is consistent with Gradio's local Ollama configuration.
 
-#### 3.2 LAN Access (accessible by other machines / Docker)
+#### 3.2 LAN access (reachable by other machines / Docker)
 
 ```bash
 OLLAMA_HOST=0.0.0.0:11435 ollama serve
 ```
 
-Then on other machines, you can access using your machine's IP and port `11435`.
+Then, on another machine, you can access it with this machine's IP and the port `11435`.
 
-### 4. Simple API Test
+### 4. Quick API test
 
 ```bash
 curl http://127.0.0.1:11435/api/generate -d '{
@@ -45,18 +45,21 @@ curl http://127.0.0.1:11435/api/generate -d '{
 }'
 ```
 
-If you see streaming content returned, it means the local qwen3:4b + Ollama service is working properly.
+If you see streaming content coming back, the local qwen3:4b + Ollama service is working properly.
 
-### 5. Use in LangChain
+### 5. Start the Gradio app
+
+Run this in the app directory:
+
+```bash
+cd app
+uv sync
+uv run app.py --provider ollama
+```
+
+You can also call it directly from Python:
 
 ```python
-"""
-How to run:
-    pip install -U langchain-openai
-    OLLAMA_HOST=0.0.0.0:11435 ollama serve
-    python ollama.py
-"""
-
 from langchain_openai import ChatOpenAI
 
 llm = ChatOpenAI(

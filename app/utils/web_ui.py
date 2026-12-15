@@ -6,20 +6,25 @@ Gradio 聊天界面
 定义聊天界面样式，通过 `generate_response` 函数模拟大语言模型的回复。
 """
 
+from contextlib import aclosing
+
 import gradio as gr
 import random
-import time
+import asyncio
 import os
+
+from utils.tool_view import close_pending_tool_panels
 
 
 # 模拟大语言模型生成回复
-def generate_response(message, history):
+async def generate_response(message, history):
     if not message.strip():
-        return message, history
+        yield message, history
+        return
 
     # 模拟大语言模型处理延迟
     processing_time = random.uniform(0.5, 1.5)
-    time.sleep(processing_time)
+    await asyncio.sleep(processing_time)
 
     # 模拟生成智能回复
     responses = ["这是一个基于大语言模型的回复示例。", "我理解你的查询了。", "感谢你的提问！"]
@@ -27,7 +32,7 @@ def generate_response(message, history):
     # 使用新的消息格式
     history.append({"role": "user", "content": message})
     history.append({"role": "assistant", "content": random.choice(responses)})
-    return "", history
+    yield "", history
 
 
 # 自定义 CSS 样式
@@ -70,12 +75,18 @@ html, body {
     line-height: 40px !important;
 }
 
+#chat-layout {
+    height: calc(100dvh - 32px);
+    min-height: 0;
+    gap: 0;
+}
+
 /* 聊天区域样式 */
 #chatbot {
     flex: 1 1 auto;
-    height: calc(100vh - 60px) !important; /* 减去固定的标题栏高度 */
-    overflow-y: auto !important;
-    padding-bottom: 160px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
     box-sizing: border-box !important;
     background-color: #181818 !important;
     margin-top: 0 !important;
@@ -106,6 +117,7 @@ html, body {
     display: flex !important;
     flex-direction: column !important;
     flex-grow: 1 !important;
+    min-height: 0;
 }
 
 /* 强制覆盖 Chatbot 内部容器背景 */
@@ -143,24 +155,26 @@ html, body {
     padding-left: 0 !important;
 }
 
+/* Give the scroll area and composer separate space in the page layout. */
+#chatbot .bubble-wrap {
+    min-height: 0;
+    padding-bottom: 20px;
+}
+
 /* 输入区域样式 */
-.input-row {
-    position: fixed !important;
-    bottom: 30px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    width: 90%;
-    height: auto;
-    max-width: 800px;
+#composer {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    align-self: center;
+    width: min(800px, calc(100% - 24px));
     display: flex;
     flex-direction: row !important; /* 强制水平排列 */
     flex-wrap: nowrap !important;   /* 强制不换行 */
     justify-content: center !important;
     align-items: center !important; /* 恢复居中对齐，保持原有位置关系 */
-    margin: 0 !important;
-    gap: 12px;
-    padding: 20px;
+    margin: 12px auto 8px !important;
+    gap: 10px;
+    padding: 10px 12px;
     background: #1e1e1e !important; /* 稍微提亮背景色 */
     border-radius: 30px; /* 增加圆角，使其更像悬浮岛 */
     box-shadow: 
@@ -172,7 +186,7 @@ html, body {
 }
 
 /* 文本框样式 */
-.textbox {
+#composer .textbox {
     flex: 1 1 auto;
     border-radius: 24px;
     padding: 0 !important; /* Gradio 内部 padding */
@@ -183,8 +197,8 @@ html, body {
     border: 1px solid rgba(255,255,255,0.1);
 }
 
-.textbox textarea {
-    height: 80px !important;
+#composer textarea {
+    min-height: 46px;
     overflow-y: auto;
     resize: none;
     width: 100%;
@@ -194,42 +208,50 @@ html, body {
 }
 
 /* 隐藏滚动条但保留滚动功能 */
-.textbox textarea::-webkit-scrollbar {
+#composer textarea::-webkit-scrollbar {
     display: none;
 }
 
 /* 焦点效果 */
-.textbox:focus {
+#composer .textbox:focus-within {
     border-color: var(--primary) !important;
     box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2) !important;
 }
 
 /* 按钮样式 */
-.button {
+#composer .button {
     flex: 0 0 auto;
-    height: 45px;
-    min-width: 80px;
-    padding: 0 20px;
+    height: 40px;
+    min-height: 40px;
+    min-width: 70px;
+    padding: 0 16px;
     border-radius: 24px !important;
     background: var(--primary) !important;
     color: white !important;
     border: none !important;
-    transition: all 0.3s ease !important;
+    /* 按压反馈用短过渡（press-scale），颜色类仍用 .3s */
+    transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1), background 0.3s ease,
+        box-shadow 0.3s ease !important;
     box-shadow: 0 4px 12px rgba(0, 122, 255, 0.2) !important;
 }
 
 /* 悬停效果 */
-.button:hover {
+#composer .button:hover {
     background: var(--secondary) !important;
     box-shadow: 0 6px 16px rgba(0, 122, 255, 0.3) !important;
 }
 
-.stop-button {
+/* 按压缩放微反馈（genesis: press-scale） */
+#composer .button:active {
+    transform: scale(0.96);
+}
+
+#composer .stop-button {
     background: #dc2626 !important;
     box-shadow: 0 4px 12px rgba(220, 38, 38, 0.2) !important;
 }
 
-.stop-button:hover {
+#composer .stop-button:hover {
     background: #b91c1c !important;
     box-shadow: 0 6px 16px rgba(220, 38, 38, 0.3) !important;
 }
@@ -238,44 +260,61 @@ html, body {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-width: 32px;
     min-height: 18px;
 }
 
-.typing-indicator span {
+.typing-indicator .dot {
     width: 6px;
     height: 6px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.78);
+    /* 不对称周期（genesis: pixel-grid-loader）：保持全亮再回落，更像"在工作" */
     animation: typing-dot 1.1s infinite ease-in-out;
 }
 
-.typing-indicator span:nth-child(2) {
+.typing-indicator .dot:nth-child(2) {
     animation-delay: 0.16s;
 }
 
-.typing-indicator span:nth-child(3) {
+.typing-indicator .dot:nth-child(3) {
     animation-delay: 0.32s;
 }
 
+/* 思考提示文字：高光带扫过（genesis: shimmer-text） */
+.thinking-label {
+    font-size: 0.85em;
+    color: #98a2b8;
+    margin-left: 4px;
+    background: linear-gradient(90deg, transparent, #dfe6f3 40%, transparent);
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: shimmer 2s linear infinite;
+}
+
+@keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
 @keyframes typing-dot {
-    0%, 80%, 100% {
+    0%, 100% {
         opacity: 0.35;
         transform: translateY(0);
     }
-    40% {
+    18%, 42% {
         opacity: 1;
         transform: translateY(-3px);
     }
-}
-
-/* 点击效果 */
-.button:active {
-    transform: scale(0.98);
+    62% {
+        opacity: 0.35;
+        transform: translateY(0);
+    }
 }
 
 .dark, .textbox, .user, .assistant {
-    font-family: "Microsoft YaHei", "PingFang SC", "Ali普惠体", sans-serif;
+    font-family: "Microsoft YaHei", "PingFang SC", "阿里普惠体", sans-serif;
 }
 
 /* 移动端适配 */
@@ -292,46 +331,40 @@ html, body {
         margin-left: auto !important;
     }
 
-    .textbox {
-        padding: 10px 16px !important;
-        font-size: 14px !important;
-    }
-
-    .button {
-        min-width: 60px;
-        padding: 0 12px;
-        font-size: 14px;
+    #composer {
+        width: calc(100% - 16px);
     }
 }
-
-/* Tool Result 样式 */
-.tool-result-details { border: 1px solid #444; border-radius: 8px; padding: 10px; margin: 10px 0; background-color: #2b2b2b; }
-.tool-result-summary::-webkit-details-marker { display: none; }
-.tool-result-summary { list-style: none; display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; color: #eee; outline: none; }
-.tool-result-title { display: flex; align-items: center; }
-.tool-result-name { color: #ffaa00; background: none; border: none; margin-left: 5px; font-size: 1em; line-height: inherit; }
-.tool-result-pre { margin-top: 10px; padding: 10px; background-color: #1e1e1e; border-radius: 4px; color: #ddd; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; border: 1px solid #333; }
-.tool-result-details[open] .tool-result-icon { transform: rotate(180deg); }
-.tool-result-icon { transition: transform 0.2s ease; fill: none; stroke: #eee; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-/* Tool Call 样式 */
-.tool-call-details { border: 1px solid #3d4a5f; border-radius: 8px; padding: 10px; margin: 10px 0; background-color: #252b33; }
-.tool-call-summary::-webkit-details-marker { display: none; }
-.tool-call-summary { list-style: none; display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; color: #d9e6ff; outline: none; }
-.tool-call-title { display: flex; align-items: center; }
-.tool-call-name { color: #7cc0ff; background: none; border: none; margin-left: 5px; font-size: 1em; line-height: inherit; }
-.tool-call-pre { margin-top: 10px; padding: 10px; background-color: #1d222a; border-radius: 4px; color: #d9e6ff; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; border: 1px solid #2c3440; }
-.tool-call-details[open] .tool-call-icon { transform: rotate(180deg); }
-.tool-call-icon { transition: transform 0.2s ease; fill: none; stroke: #d9e6ff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Think Result 样式 */
 .think-result-details { border: 1px solid #555; border-radius: 8px; padding: 10px; margin: 10px 0; background-color: #2a2a3a; }
 .think-result-summary::-webkit-details-marker { display: none; }
 .think-result-summary { list-style: none; display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; color: #aaa; outline: none; }
 .think-result-title { display: flex; align-items: center; }
-.think-result-pre { margin-top: 10px; padding: 10px; background-color: #1e1e2e; border-radius: 4px; color: #bbb; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; border: 1px solid #333; font-size: 0.9em; }
+/* 左侧竖线串联思考内容（genesis: thinking-traces / rikyu 变体） */
+.think-result-pre { margin-top: 10px; padding: 10px; background-color: #1e1e2e; border-radius: 4px; color: #bbb; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; border: 1px solid #333; border-left: 3px solid #5b6b8c; font-size: 0.9em; }
 .think-result-details[open] .think-result-icon { transform: rotate(180deg); }
 .think-result-icon { transition: transform 0.2s ease; fill: none; stroke: #aaa; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* details 块平滑展开（genesis: grid-accordion 的现代等价 ::details-content；
+   不支持的浏览器自动退化为瞬开，无需回退代码） */
+:root { interpolate-size: allow-keywords; }
+.think-result-details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 0.3s cubic-bezier(0.23, 1, 0.32, 1), content-visibility 0.3s allow-discrete;
+}
+.think-result-details[open]::details-content {
+    block-size: auto;
+}
+
+/* 动效降级：系统开启"减弱动态效果"时全部关闭 */
+@media (prefers-reduced-motion: reduce) {
+    .typing-indicator .dot { animation: none; opacity: 0.78; }
+    .thinking-label { animation: none; }
+    .button { transition: none !important; }
+    .think-result-details::details-content { transition: none; }
+}
 
 /* 隐藏 Chatbot 右上角的清空/删除按钮 */
 #chatbot button[aria-label="Clear"] {
@@ -352,32 +385,43 @@ def _show_send_button():
     return gr.update(visible=True), gr.update(visible=False)
 
 
+def _lock_input():
+    # 生成期间锁定输入框，防止同一会话内通过回车/按钮二次提交
+    return gr.update(interactive=False)
+
+
+def _unlock_input():
+    return gr.update(interactive=True)
+
+
 def _clear_active_typing_indicator(history):
     updated_history = list(history or [])
     if not updated_history:
         return updated_history
 
     last_message = updated_history[-1]
+    content = last_message.get("content")
+    if isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict):
+        content = content[0].get("text")
     if (
-        isinstance(last_message, dict)
-        and last_message.get("role") == "assistant"
-        and isinstance(last_message.get("content"), str)
-        and last_message["content"].startswith('<span class="typing-indicator"')
+        last_message.get("role") == "assistant"
+        and isinstance(content, str)
+        and content.startswith('<span class="typing-indicator"')
     ):
-        copied = dict(last_message)
-        copied["content"] = ""
-        updated_history[-1] = copied
+        updated_history[-1] = {**last_message, "content": ""}
     return updated_history
 
 
 def _stop_generation(history):
     send_update, stop_update = _show_send_button()
-    return send_update, stop_update, _clear_active_typing_indicator(history)
+    updated_history = _clear_active_typing_indicator(history)
+    close_pending_tool_panels(updated_history, "已中止")
+    return send_update, stop_update, updated_history, _unlock_input()
 
 
 def create_ui(llm_func, tab_name, main_title, initial_message=None):
     """创建聊天界面"""
-    with gr.Blocks(title=tab_name, fill_width=True) as ui:
+    with gr.Blocks(title=tab_name, fill_width=True) as ui, gr.Column(elem_id="chat-layout"):
         # 标题区域
         gr.Markdown(
             f"""
@@ -407,9 +451,11 @@ def create_ui(llm_func, tab_name, main_title, initial_message=None):
         )
 
         # 输入区域
-        with gr.Row(elem_classes=["input-row", "dark"]):
+        with gr.Row(elem_id="composer", elem_classes=["dark"]):
             msg = gr.Textbox(
-                placeholder="输入消息...",
+                placeholder="输入消息…",
+                lines=1,
+                max_lines=5,
                 show_label=False,
                 container=False,
                 elem_classes=["textbox", "dark"],
@@ -422,46 +468,33 @@ def create_ui(llm_func, tab_name, main_title, initial_message=None):
                 elem_classes=["button", "stop-button"],
             )
 
-        enter_start = msg.submit(
-            _show_stop_button,
-            None,
-            [submit_btn, stop_btn],
-            queue=False,
-            show_progress="hidden",
-        )
-        enter_generation = enter_start.then(llm_func, [msg, chatbot], [msg, chatbot])
-        enter_generation.then(
-            _show_send_button,
-            None,
-            [submit_btn, stop_btn],
-            queue=False,
+        async def stream_response(message, history):
+            send, stop = _show_stop_button()
+            yield _lock_input(), gr.skip(), send, stop
+
+            async with aclosing(llm_func(message, history)) as responses:
+                async for text, history in responses:
+                    yield gr.update(value=text), history, gr.skip(), gr.skip()
+
+        generation = gr.on(
+            [msg.submit, submit_btn.click],
+            stream_response,
+            [msg, chatbot],
+            [msg, chatbot, submit_btn, stop_btn],
+            trigger_mode="once",
+            concurrency_limit=None,
             show_progress="hidden",
         )
 
-        click_start = submit_btn.click(
-            _show_stop_button,
-            None,
-            [submit_btn, stop_btn],
-            queue=False,
-            show_progress="hidden",
-        )
-        click_generation = click_start.then(llm_func, [msg, chatbot], [msg, chatbot])
-        click_generation.then(
-            _show_send_button,
-            None,
-            [submit_btn, stop_btn],
-            queue=False,
-            show_progress="hidden",
-        )
-
-        stop_btn.click(
+        # Restore controls after Gradio settles the generation or cancellation.
+        generation.then(
             _stop_generation,
             [chatbot],
-            [submit_btn, stop_btn, chatbot],
+            [submit_btn, stop_btn, chatbot, msg],
             queue=False,
             show_progress="hidden",
-            cancels=[enter_generation, click_generation],
         )
+        stop_btn.click(None, cancels=[generation], queue=False, show_progress="hidden")
 
     return ui
 
@@ -477,6 +510,7 @@ if __name__ == "__main__":
         server_name="localhost",
         server_port=7860,
         share=False,  # 内部使用时，必须为 False
+        footer_links=[],
         theme=theme,
         css=custom_css,
     )

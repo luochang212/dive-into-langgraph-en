@@ -3,8 +3,10 @@ services:
     build:
       dockerfile: Dockerfile
     container_name: gradio-agent-container
+    restart: unless-stopped
     ports:
-      - "7860:7860"
+      # Bind to the host loopback only: the app ships a sandbox-free code execution tool, so do not expose it to the LAN or the public internet
+      - "127.0.0.1:7860:7860"
     working_dir: /app
     env_file:
       - .env

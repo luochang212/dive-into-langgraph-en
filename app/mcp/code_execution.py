@@ -9,6 +9,7 @@ import textwrap
 import os
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 
 
 # 代码执行工具
@@ -53,16 +54,13 @@ def execute_python(code: str) -> str:
         stdout = result.stdout.strip()
         stderr = result.stderr.strip()
 
-        if stderr:
-            return f"Error:\n{stderr}"
+        output = "\n".join(part for part in (stdout, stderr) if part)
+        if result.returncode:
+            raise ToolError(f"Python exited with code {result.returncode}\n{output}".strip())
+        return output or "Execution finished (no output)"
 
-        return stdout if stdout else "Execution finished (no output)"
-
-    except subprocess.TimeoutExpired:
-        return "Error: Execution timed out"
-
-    except Exception as e:
-        return f"Error: {e}"
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError("Execution timed out") from exc
 
     finally:
         os.remove(file_path)
@@ -78,7 +76,6 @@ if __name__ == "__main__":
 
     # 启动 MCP Server
     import argparse
-    import asyncio
 
     # 配置网络参数
     host = os.getenv("HOST", "127.0.0.1")
@@ -90,9 +87,10 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
+    # 注意: fastmcp 4.x 的 run() 是同步函数（内部自带事件循环），不要用 asyncio.run 包裹
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     elif args.transport == "http":
-        asyncio.run(mcp.run(transport="http", host=host, port=port, path="/mcp"))
+        mcp.run(transport="http", host=host, port=port, path="/mcp")
     else:
         raise ValueError(f"Unknown transport: {args.transport}")

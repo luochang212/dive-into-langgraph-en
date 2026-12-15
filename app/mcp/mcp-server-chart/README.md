@@ -15,11 +15,11 @@ Start the server:
 mcp-server-chart --transport streamable --port 1123
 ```
 
-Configure MCP Server in [app.py](../../app.py):
+Configure the MCP Server in [app.py](../../app.py):
 
 ```
 "Chart Visualization": {
     "url": "http://localhost:1123/mcp",
-    "transport": "streamable_http",
+    "transport": "http",
 },
 ```

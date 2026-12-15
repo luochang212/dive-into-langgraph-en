@@ -32,9 +32,11 @@
 
 > \[!NOTE\]
 >
-> - The **Chart visualization** and **Filesystem** MCPs are disabled by default. Before starting them, you need to install packages via `npx`. I’m not confident about typical network speeds in China and worry the startup time could be too long, so they’re kept off. If you want to use them, uncomment the `stdio` sections for both in [app.py](../app.py). After uncommenting, a long first startup is normal—please be patient.
-> - The **AMap** MCP is also disabled by default because it requires an `API_KEY` from the [AMap Open Platform](https://lbs.amap.com/api/mcp-server/create-project-and-key). Put the `API_KEY` in the `.env` file, then uncomment the corresponding part in `app.py` to run it.
-> - `stdio` is ultimately a stopgap. For a long-running background service, `http` (Streamable HTTP) is recommended. Although `http` requires an extra port for `app.py`, it has lower latency and higher efficiency.
+> MCP tools are off by default. To enable charts, AMap, or filesystem tools, set `MCPConfig.enabled` when building the app configuration in [app.py](../app.py). AMap requires an `AMAP_API_KEY` from the [AMap Open Platform](https://lbs.amap.com/api/mcp-server/create-project-and-key).
+
+> \[!WARNING\]
+>
+> Run `uv run app.py --enable-code-execution` to enable the code execution MCP. It runs model-generated Python locally with the application's permissions, without a sandbox. Enable it only in a trusted environment. Docker Compose binds to `127.0.0.1` by default.
 
 <!-- ## 👷 Skills -->
 
@@ -57,8 +59,8 @@ Then register for [Alibaba Cloud Bailian](https://bailian.console.aliyun.com/?ta
 Install dependencies with uv and start the app:
 
 ```bash
-# 1. Install uv
-pip install uv -U
+# 1. Install uv if needed
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # 2. Sync the virtual environment with uv
 uv sync
@@ -67,21 +69,7 @@ uv sync
 uv run app.py
 ```
 
-<details>
-  <summary>If uv installation fails, you can use pip</summary>
-  
-  ```bash
-  # 1. Install dependencies
-  pip install -r requirements.txt -U -i https://mirrors.cloud.tencent.com/pypi/simple/
-  # Notes:
-  #   -i uses a mirror (full name: --index-url)
-  #   -U upgrades to the latest versions (full name: --upgrade)
-
-  # 2. Run the app
-  python app.py
-  ```
-  
-</details>
+To upgrade the app to the latest compatible stable dependencies, run `uv sync --upgrade --prerelease disallow` from `app/`.
 
 ## 🐒 Test Questions
 
@@ -114,21 +102,20 @@ See: [query.md](./query.md)
 │   ├── prompt_enhance.py
 │   └── subagent_search.py
 ├── pyproject.toml
-├── requirements.txt        # Dependencies
 ├── space                   # Filesystem read/write space
 │   └── food.md
 ├── tests                   # Tests
 ├── tools                   # Tools
 │   ├── __init__.py
+│   ├── tool_fs.py
 │   ├── tool_math.py
 │   ├── tool_role.py
 │   ├── tool_runtime.py
+│   ├── tool_sci.py
 │   └── tool_search.py
 ├── utils                   # Utility scripts
 │   ├── __init__.py
 │   ├── device_info.py
-│   ├── fix_dashscope.py
-│   ├── fix_deepseek.py
 │   ├── remove_html.py
 │   ├── think_view.py
 │   ├── tool_view.py
@@ -174,14 +161,13 @@ docker compose exec -it gradio-agent bash
 
 ```bash
 # 1. Make sure uv is installed
-pip install uv -U
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # 2. Initialize the project (creates a pyproject.toml with basic info)
 uv init --name gradio-agent-app --description "Streaming conversational agent built with LangChain" --python 3.13
 
-# 3. Update the dependencies section in pyproject.toml
-# This creates a .venv virtual environment and an uv.lock file
-uv add -r requirements.txt
+# 3. Add a dependency; this updates pyproject.toml and uv.lock
+uv add <package>
 ```
 
 ## 📝 Changelog
@@ -195,7 +181,7 @@ uv add -r requirements.txt
 - [x] **Dynamic system prompt**: update system prompt per query; time awareness down to the second
 - [x] **Error handling**: add LLM call timeout; enable LLM call retries; MCP failures won’t exit and will be summarized
 - [x] **Welcome message**: show all tool (including MCP) names and descriptions when opening the app; show only names if too many tools
-- [x] **Chain-of-thought capture**: developed [DashScopeChatOpenAI](../utils/fix_dashscope.py) for DashScope API to capture chain-of-thought
+- [x] **Chain-of-thought capture**: enabled the DashScope API's thinking mode through the `DASHSCOPE_THINKING` and `DASHSCOPE_THINKING_BUDGET` environment variables to capture chain-of-thought
 - [x] **Tool-call UI optimization**: developed `_agent_events_optimize` in [app.py](../app.py) to optimize tool/MCP input-output display
 - [x] **Remove HTML tags from chat history**: remove HTML introduced for UI optimization to reduce context load
 - [x] **Local model support**: added instructions for deploying local models with Ollama in [ollama.md](./ollama.md)

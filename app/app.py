@@ -7,7 +7,8 @@ from __future__ import annotations
 import asyncio
 import os
 import textwrap
-import traceback
+from time import monotonic
+import logging
 import uuid
 import argparse
 from dataclasses import dataclass, field
@@ -21,9 +22,12 @@ from langchain.agents.middleware import (
     TodoListMiddleware,
     dynamic_prompt,
 )
+
+# `langchain.mcp` ships in the stable package but remains a Beta namespace.
+from langchain.mcp import MCPAdapter
+from langchain.messages import ToolMessage
 from langchain.tools import ToolRuntime, tool
-from langchain_mcp_adapters.client import MultiServerMCPClient
-from langchain_openai import ChatOpenAI
+from langchain_deepseek import ChatDeepSeek
 
 from config.mcp_config import get_mcp_dict
 from prompts import middleware_todolist, prompt_enhance, subagent_search
@@ -32,14 +36,17 @@ from tools.tool_runtime import ToolSchema
 from tools.tool_sci import calculator
 from tools.tool_search import dashscope_search
 from utils.remove_html import get_cleaned_text
-from utils.tool_view import format_tool_call, format_tool_result
+from utils.think_view import format_think_result
+from utils.tool_view import close_pending_tool_panels, format_tool_payload
 from utils.web_ui import create_ui, custom_css, theme
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 TYPING_INDICATOR_HTML = (
     '<span class="typing-indicator" aria-label="AI 正在回复">'
-    "<span></span><span></span><span></span>"
+    '<span class="dot"></span><span class="dot"></span><span class="dot"></span>'
+    '<span class="thinking-label">正在思考…</span>'
     "</span>"
 )
 
@@ -48,44 +55,57 @@ TYPING_INDICATOR_HTML = (
 # 配置层
 # ─────────────────────────────────────────────────────────────────────────────
 
+# 兜底 base_url：与 .env.example 保持一致。
+# 若只配了 API_KEY 而漏配 base_url，ChatDeepSeek 会静默指向 api.deepseek.com，产生迷惑性 401。
+DEFAULT_BASE_URLS = {
+    "dashscope": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "ark": "https://ark.cn-beijing.volces.com/api/v3",
+}
+
 
 @dataclass
 class LLMConfig:
     """LLM 模型配置"""
 
     provider: str = "dashscope"
-    model: str = "qwen3.7-plus"
+    model: str = "qwen3.8-flash"
     base_url: Optional[str] = None
     api_key: Optional[str] = None
-    timeout: int = 30
+    # 对齐 pi-ai / openai SDK 的默认口径（600s）：流式请求下这是相邻数据块之间的
+    # 空闲上限而非总时长，正常生成不会触发；卡死时用户可随时点"中止"。
+    timeout: int = 600
+    # 依赖 openai SDK 内建的重试（指数退避，遵循 Retry-After），不在应用层手搓重试循环
+    max_retries: int = 2
     enable_thinking: bool = True
+    thinking_budget: Optional[int] = None
     temperature: Optional[float] = None
     top_p: Optional[float] = None
 
     # ── 支持的 LLM 提供商 ────────────────────────────────────────────────────
-    # DashScope 目前有免费额度，支持以下模型：
-    #   kimi-k2-thinking / deepseek-v3.2 / glm-4.7 / qwen3.7-plus
-    # 如果觉得卡，可以使用付费模型：
-    #   qwen3-max / qwen3-max-preview
+    # 性能、速度与成本均衡：qwen3.8-flash
+    # 需要更强能力时可切换到 qwen4-max。
     # ─────────────────────────────────────────────────────────────────────────
 
     @classmethod
     def from_env(cls, provider: str = "dashscope") -> LLMConfig:
         """从环境变量创建 LLM 配置"""
         if provider == "dashscope":
+            budget = os.getenv("DASHSCOPE_THINKING_BUDGET")
             return cls(
                 provider=provider,
-                model="qwen3.7-plus",
-                base_url=os.getenv("DASHSCOPE_BASE_URL"),
+                model="qwen3.8-flash",
+                base_url=os.getenv("DASHSCOPE_BASE_URL") or DEFAULT_BASE_URLS["dashscope"],
                 api_key=os.getenv("DASHSCOPE_API_KEY"),
-                enable_thinking=True,
+                enable_thinking=os.getenv("DASHSCOPE_THINKING", "true").lower()
+                in {"1", "true", "yes", "on"},
+                thinking_budget=int(budget) if budget else None,
             )
         if provider == "ark":
             # 字节火山方舟，支持：deepseek-v3-2-251201 / kimi-k2-thinking-251104
             return cls(
                 provider=provider,
                 model="deepseek-v3-2-251201",
-                base_url=os.getenv("ARK_BASE_URL"),
+                base_url=os.getenv("ARK_BASE_URL") or DEFAULT_BASE_URLS["ark"],
                 api_key=os.getenv("ARK_API_KEY"),
                 enable_thinking=False,
             )
@@ -105,15 +125,23 @@ class LLMConfig:
         raise ValueError(f"未知的 LLM 提供商：{provider!r}")
 
     def to_kwargs(self) -> dict:
-        """转换为 ChatOpenAI 的构造参数"""
+        """转换为 ChatDeepSeek 的构造参数"""
         kwargs: dict = {
             "model": self.model,
             "base_url": self.base_url,
             "api_key": self.api_key,
             "timeout": self.timeout,
+            "max_retries": self.max_retries,
         }
-        if self.enable_thinking:
-            kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": True}}
+        if self.provider == "ollama":
+            if self.enable_thinking:
+                kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": True}}
+        else:
+            # DashScope 形状：qwen3.8 系列默认开启思考，显式传入以可控
+            extra_body: dict = {"enable_thinking": self.enable_thinking}
+            if self.enable_thinking and self.thinking_budget:
+                extra_body["thinking_budget"] = self.thinking_budget
+            kwargs["extra_body"] = extra_body
         if self.temperature is not None:
             kwargs["temperature"] = self.temperature
         if self.top_p is not None:
@@ -125,18 +153,8 @@ class LLMConfig:
 class MCPConfig:
     """MCP 服务配置"""
 
-    # 开启的 MCP 服务名称集合
-    enabled: frozenset = field(
-        default_factory=lambda: frozenset(
-            {
-                "code-execution:stdio",
-                # "antv-chart:stdio",
-                # "filesystem:stdio",
-                # "amap-maps:http",
-            }
-        )
-    )
-    base_path: str = "./"
+    enabled: frozenset[str] = field(default_factory=frozenset)
+    base_path: str = os.path.dirname(os.path.abspath(__file__))
 
     def get_active_dict(self) -> dict:
         """获取已启用的 MCP 配置字典"""
@@ -185,7 +203,7 @@ class AgentService:
 
     def __init__(self, config: AppConfig) -> None:
         self._config = config
-        self._llm: Optional[ChatOpenAI] = None
+        self._llm: Optional[ChatDeepSeek] = None
         self._search_subagent: Optional[Any] = None
         self._agent: Optional[Any] = None
         self._lock = asyncio.Lock()
@@ -193,10 +211,10 @@ class AgentService:
     # ── LLM ──────────────────────────────────────────────────────────────────
 
     @property
-    def llm(self) -> ChatOpenAI:
+    def llm(self) -> ChatDeepSeek:
         """获取 LLM 实例（懒加载）"""
         if self._llm is None:
-            self._llm = ChatOpenAI(**self._config.llm.to_kwargs())
+            self._llm = ChatDeepSeek(**self._config.llm.to_kwargs())
         return self._llm
 
     # ── 搜索子 Agent ──────────────────────────────────────────────────────────
@@ -223,8 +241,9 @@ class AgentService:
                 {"messages": [{"role": "user", "content": query}]},
                 config={"configurable": {"thread_id": str(uuid.uuid4())}},
                 context=runtime.context,
+                version="v2",
             )
-            return result["messages"][-1].content
+            return result.value["messages"][-1].content
 
         return search_brief
 
@@ -258,8 +277,8 @@ class AgentService:
             mcp_dict = self._config.mcp.get_active_dict()
             mcp_tools: List[Any] = []
             if mcp_dict:
-                client = MultiServerMCPClient(mcp_dict)
-                mcp_tools = await client.get_tools()
+                adapter = MCPAdapter({"mcpServers": mcp_dict})
+                mcp_tools = await adapter.list_tools()
 
             self._agent = create_agent(
                 model=self.llm,
@@ -314,76 +333,114 @@ def _get_greeting(service: AgentService) -> str:
         return "你好！我是你的智能助手。\n请问有什么可以帮你的吗？"
 
 
-async def _summarize_error(llm: ChatOpenAI | None, err: BaseException, limit: int = 500) -> str:
-    """用 LLM 总结错误，失败时降级输出原始日志"""
-    full_trace = "".join(traceback.format_exception(type(err), err, err.__traceback__))
-    full_trace = full_trace[-5000:]  # 避免过长
-
-    if llm is not None:
-        try:
-            abstract = await llm.ainvoke(
-                "\n".join(
-                    [
-                        full_trace,
-                        "---",
-                        "以上是 LangChain Agent 的报错信息，请简述报错原因：",
-                    ]
-                )
-            )
-            content = getattr(abstract, "content", abstract)
-            return f"\n ⚠️ 发生错误，以下是摘要信息：\n{content}"
-        except Exception:
-            pass
-    return f"\n ⚠️ 发生错误，以下是原始日志：\n{full_trace[:limit]}"
-
-
 async def _stream_events(
     agent: Any,
     messages: List[Dict],
-    history: List[Dict[str, str]],
+    history: List[Dict[str, Any]],
     tool_context: ToolSchema,
-) -> AsyncIterator[Tuple[str, List[Dict[str, str]]]]:
+) -> AsyncIterator[Tuple[str, List[Dict[str, Any]]]]:
     """处理 Agent 事件流，更新 history 并逐步 yield"""
-    # 需要跳过输出的子 Agent 名称（避免与主流输出重复）
-    SKIP_SUBAGENTS = {"subagent:search-brief"}
+    tool_panels: dict[str, tuple[dict[str, Any], float, str]] = {}
+
+    # 流式思考块状态：start 为 None 表示当前没有打开的思考块。
+    # 思考内容在 history 中渲染为 <details> 折叠块（默认折叠、点击展开），
+    # 与正文分离——发送给 LLM 前会由 remove_html 剥离。
+    think_state = {"start": None, "buffer": ""}
+
+    def invalidate_think_block() -> None:
+        # 其他内容（工具块等）追加后，旧的块前缀位置作废；后续思考将开新块
+        think_state["start"] = None
 
     def clear_typing_indicator() -> None:
         if history[-1]["content"] == TYPING_INDICATOR_HTML:
             history[-1]["content"] = ""
 
-    async for mode, payload in agent.astream(
+    def complete_tool_panel(result: ToolMessage) -> bool:
+        entry = tool_panels.get(result.tool_call_id)
+        if entry is None:
+            return False
+        panel, started, name = entry
+        metadata = panel["metadata"]
+        if metadata["status"] != "pending":
+            return False
+        panel["content"] += "\n\n" + format_tool_payload("tool_return", name, result.content)
+        metadata.update(
+            status="done",
+            log="执行失败" if result.status == "error" else "已完成",
+            duration=monotonic() - started,
+        )
+        return True
+
+    async for part in agent.astream(
         {"messages": messages},
         stream_mode=["messages", "values"],
         context=tool_context,
+        version="v2",
     ):
+        mode = part["type"]
+        payload = part["data"]
         if mode == "messages":
             token, metadata = payload
             node = metadata.get("langgraph_node", "")
 
-            if node == "model" and token.content:
-                clear_typing_indicator()
-                history[-1]["content"] += token.content
-                yield "", history
-
-            elif node == "tools":
-                if token.name in SKIP_SUBAGENTS:
-                    continue
-                if token.content:
+            if node == "model":
+                # qwen 混合思考模型的思考增量在 additional_kwargs["reasoning_content"]
+                reasoning = (getattr(token, "additional_kwargs", None) or {}).get(
+                    "reasoning_content"
+                )
+                if reasoning:
                     clear_typing_indicator()
-                    history[-1]["content"] += format_tool_result(token.name, token.content)
+                    if think_state["start"] is None:
+                        think_state["start"] = len(history[-1]["content"])
+                        think_state["buffer"] = ""
+                    think_state["buffer"] += reasoning
+                    # 每次重建完整折叠块，保证 HTML 任意时刻都是良构的
+                    history[-1]["content"] = history[-1]["content"][
+                        : think_state["start"]
+                    ] + format_think_result(think_state["buffer"])
+                    yield "", history
+                if token.content:
+                    think_state["start"] = None
+                    clear_typing_indicator()
+                    history[-1]["content"] += token.content
+                    yield "", history
+
+            elif isinstance(token, ToolMessage):
+                if complete_tool_panel(token):
                     yield "", history
 
         elif mode == "values":
+            invalidate_think_block()
             state_msgs = payload.get("messages") if isinstance(payload, dict) else None
             if not state_msgs:
                 continue
-            tool_calls = getattr(state_msgs[-1], "tool_calls", None)
-            if tool_calls:
+
+            changed = False
+            for call in getattr(state_msgs[-1], "tool_calls", ()):
+                call_id = call.get("id")
+                if not call_id or call_id in tool_panels:
+                    continue
+                name = call.get("name") or "unknown"
+                panel = {
+                    "role": "assistant",
+                    "content": format_tool_payload("tool_call", name, call.get("args") or {}),
+                    "metadata": {"id": call_id, "title": f"调用工具 · {name}", "status": "pending"},
+                }
                 clear_typing_indicator()
-                history[-1]["content"] += "".join(
-                    format_tool_call(tc.get("name") or "unknown", tc.get("args") or {})
-                    for tc in tool_calls
-                )
+                if history[-1]["content"]:
+                    history.append({"role": "assistant", "content": ""})
+                history.insert(len(history) - 1, panel)
+                tool_panels[call_id] = panel, monotonic(), name
+                changed = True
+
+            # Some tools update state via Command. Their ToolMessage may only be
+            # visible here, and a snapshot can repeat messages already streamed.
+            for state_message in reversed(state_msgs):
+                if not isinstance(state_message, ToolMessage):
+                    break
+                if complete_tool_panel(state_message):
+                    changed = True
+            if changed:
                 yield "", history
 
 
@@ -420,12 +477,30 @@ def build_llm_messages(history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Build a clean, non-mutating message history for the LangChain agent."""
     messages: List[Dict[str, Any]] = []
     for message in history:
-        copied = dict(message)
-        copied["content"] = _message_content_for_llm(
-            str(copied.get("role", "")),
-            copied.get("content"),
-        )
-        messages.append(copied)
+        role = message["role"]
+        content = message["content"]
+        metadata = message.get("metadata") or {}
+        # Only complete_tool_panel records a duration, including for failed tools.
+        if metadata.get("id") and metadata.get("title") and metadata.get("duration") is None:
+            continue
+        if not metadata.get("title"):
+            content = _message_content_for_llm(role, content)
+        if isinstance(content, list) and all(
+            isinstance(block, dict) and block.get("type") == "text" for block in content
+        ):
+            content = "\n\n".join(block["text"] for block in content)
+        if not content:
+            continue
+        if (
+            role == "assistant"
+            and messages
+            and messages[-1]["role"] == role
+            and isinstance(messages[-1]["content"], str)
+            and isinstance(content, str)
+        ):
+            messages[-1]["content"] += "\n\n" + content
+        else:
+            messages.append({"role": role, "content": content})
     return messages
 
 
@@ -442,17 +517,16 @@ def make_generate_response(service: AgentService, config: AppConfig):
 
     async def generate_response(
         message: str,
-        history: List[Dict[str, str]],
-    ) -> AsyncIterator[Tuple[str, List[Dict[str, str]]]]:
+        history: List[Dict[str, Any]],
+    ) -> AsyncIterator[Tuple[str, List[Dict[str, Any]]]]:
         if not message or not message.strip():
             yield "", history
             return
 
         history.append({"role": "user", "content": message})
         history.append({"role": "assistant", "content": TYPING_INDICATOR_HTML})
-        yield "", history
-
         try:
+            yield "", history
             messages = build_llm_messages(history[:-1])
             agent = await service.get_agent()
             tool_context = ToolSchema(
@@ -462,25 +536,21 @@ def make_generate_response(service: AgentService, config: AppConfig):
             )
             async for update in _stream_events(agent, messages, history, tool_context):
                 yield update
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
+            close_pending_tool_panels(history, "已中止")
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
             raise
-        except Exception as err:
-            print(f"发生错误: {err}")
-            try:
-                error_llm = service.llm
-            except Exception:
-                error_llm = None
+        except Exception:
+            close_pending_tool_panels(history, "执行中断")
+            logger.exception("Agent generation failed")
             if history[-1]["content"] == TYPING_INDICATOR_HTML:
                 history[-1]["content"] = ""
-            history[-1]["content"] += await _summarize_error(error_llm, err)
-            yield "", history
+            history[-1]["content"] += "\n⚠️ 生成失败。请检查服务配置后重试。"
 
-        cleared_typing_indicator = history[-1]["content"] == TYPING_INDICATOR_HTML
-        if cleared_typing_indicator:
+        close_pending_tool_panels(history, "未返回结果")
+        if history[-1]["content"] == TYPING_INDICATOR_HTML:
             history[-1]["content"] = ""
-            yield "", history
 
         yield "", history
 
@@ -502,11 +572,20 @@ def main() -> None:
         choices=["dashscope", "ark", "ollama"],
         help="LLM 提供商",
     )
+    parser.add_argument(
+        "--enable-code-execution",
+        action="store_true",
+        help="启用无沙箱的本地 Python 执行工具",
+    )
     args = parser.parse_args()
 
     config = AppConfig(
         llm=LLMConfig.from_env(args.provider),
-        mcp=MCPConfig(),
+        mcp=MCPConfig(
+            enabled=frozenset({"code-execution:stdio"})
+            if args.enable_code_execution
+            else frozenset()
+        ),
     )
     service = AgentService(config)
 
@@ -520,6 +599,7 @@ def main() -> None:
         server_name=args.host,
         server_port=args.port,
         share=False,
+        footer_links=[],
         theme=theme,
         css=custom_css,
     )
