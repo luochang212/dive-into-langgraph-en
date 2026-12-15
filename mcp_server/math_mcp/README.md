@@ -1,3 +1,6 @@
-pip install fastmcp
+Sync the environment at the repository root and start the service:
 
-python -m math_mcp
+```bash
+uv sync
+uv run python -m mcp_server.math_mcp
+```

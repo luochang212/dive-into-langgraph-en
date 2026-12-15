@@ -27,14 +27,14 @@ class State(TypedDict):
 
 
 def generate_topic(state: State):
-    """Call LLM to generate a joke topic"""
-    msg = llm.invoke("请写一个有趣的笑话主题")
+    """Call the LLM to generate a joke topic"""
+    msg = llm.invoke("Write an interesting joke topic")
     return {"topic": msg.content}
 
 
 def write_joke(state: State):
-    """Based on the joke topic, call LLM to write a short joke"""
-    msg = llm.invoke(f"请围绕笑话主题「{state['topic']}」写一个简短的笑话")
+    """Based on the joke topic, call the LLM to write a short joke"""
+    msg = llm.invoke(f"Write a short joke about the joke topic: {state['topic']}")
     return {"joke": msg.content}
 
 
@@ -45,7 +45,7 @@ workflow = StateGraph(State)
 workflow.add_node("generate_topic", generate_topic)
 workflow.add_node("write_joke", write_joke)
 
-# Connect node edges
+# Connect the nodes with edges
 workflow.add_edge(START, "generate_topic")
 workflow.add_edge("generate_topic", "write_joke")
 workflow.add_edge("write_joke", END)
@@ -80,11 +80,11 @@ print(selected_state.next)
 print(selected_state.values)
 
 # Create a new checkpoint, which will be associated with the same thread but with a new checkpoint ID
-new_config = graph.update_state(selected_state.config, values={"topic": "蘑菇"})
+new_config = graph.update_state(selected_state.config, values={"topic": "Mushroom"})
 new_config = graph.update_state(new_config, values={"joke": ""})
 print(new_config)
 
-# Resume execution from checkpoint
+# Resume execution from the checkpoint
 new_state = graph.invoke(None, new_config)
 
 print(new_state["topic"])

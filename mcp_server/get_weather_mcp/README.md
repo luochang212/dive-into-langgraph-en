@@ -1,3 +1,6 @@
-pip install fastmcp
+Sync the environment at the repository root and start the service:
 
-python -m get_weather_mcp
+```bash
+uv sync
+uv run python -m mcp_server.get_weather_mcp
+```

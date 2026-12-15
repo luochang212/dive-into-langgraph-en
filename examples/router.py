@@ -31,15 +31,15 @@ tool_agent = create_agent(
 
 
 def run_tool_agent(state: MessagesState):
-    # Pass messages to agent and return its message stack
+    # Pass messages to the agent and return its message stack
     res = tool_agent.invoke({"messages": state["messages"]})
     return {"messages": res["messages"]}
 
 
-# 3) Router node: simple rule to determine if tool is needed
+# 3) Router node: simple rule to decide whether the tool is needed
 def route(state: MessagesState):
     text = state["messages"][-1].content.lower()
-    if re.search(r"天气|weather|气温|温度|城市|city", text):
+    if re.search(r"weather|temperature|city", text):
         return "tool"
     return "chat"
 
@@ -66,5 +66,5 @@ graph_builder.add_edge("chatbot", END)
 graph_builder.add_edge("tool_agent", END)
 graph = graph_builder.compile()
 
-result = graph.invoke({"messages": [HumanMessage(content="你好，北京是什么天气")]})
+result = graph.invoke({"messages": [HumanMessage(content="Hello, what's the weather in Beijing?")]})
 print(result["messages"][-1].content)

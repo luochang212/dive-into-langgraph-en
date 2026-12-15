@@ -1,17 +1,17 @@
 """
-RAG example based on Alibaba Bailian platform API
+RAG example based on the Alibaba Bailian platform API
 
 Reference: https://docs.langchain.com/oss/python/langchain/rag#build-a-rag-agent-with-langchain
 """
 
 import os
+
 import bs4
+import requests
 
 from dotenv import load_dotenv
-from openai import OpenAI
-from langchain_openai import ChatOpenAI
-from langchain_community.document_loaders import WebBaseLoader
-from langchain_core.embeddings import Embeddings
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_core.documents import Document
 from langchain_core.vectorstores import InMemoryVectorStore
 from langchain.agents import create_agent
 from langchain.tools import tool
@@ -30,55 +30,35 @@ llm = ChatOpenAI(
     temperature=0.7,
 )
 
-# Create OpenAI client
-client = OpenAI(
+
+# Initialize in-memory vector store (DashScope exposes an OpenAI-compatible Embeddings API)
+embeddings = OpenAIEmbeddings(
+    model="text-embedding-v4",
+    dimensions=1024,
+    check_embedding_ctx_length=False,  # Disable local token splitting and send the raw text
     api_key=os.getenv("DASHSCOPE_API_KEY"),
     base_url=os.getenv("DASHSCOPE_BASE_URL"),
 )
-
-
-# DashScope compatible OpenAIEmbeddings implementation
-class DashScopeEmbeddings(Embeddings):
-    def __init__(self, model: str = "text-embedding-v4", dimensions: int = 1024):
-        self.model = model
-        self.dimensions = dimensions
-
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        out: list[list[float]] = []
-        for i in range(0, len(texts), 10):
-            chunk = texts[i : i + 10]
-            r = client.embeddings.create(
-                model=self.model,
-                input=chunk,
-                dimensions=self.dimensions,
-            )
-            out.extend([d.embedding for d in r.data])
-        return out
-
-    def embed_query(self, text: str) -> list[float]:
-        r = client.embeddings.create(
-            model=self.model,
-            input=[text],
-            dimensions=self.dimensions,
-        )
-        return r.data[0].embedding
-
-
-# Initialize in-memory vector store
-embeddings = DashScopeEmbeddings()
 vector_store = InMemoryVectorStore(embedding=embeddings)
 
-bs4_strainer = bs4.SoupStrainer(class_=("post"))
-loader = WebBaseLoader(
-    web_paths=("https://luochang212.github.io/posts/quick_bi_intro/",),
-    bs_kwargs={"parse_only": bs4_strainer},
-    requests_kwargs={
-        "headers": {
+bs4_strainer = bs4.SoupStrainer(class_=("post",))
+
+
+def load_web_page(url: str, strainer: bs4.SoupStrainer | None = None) -> list[Document]:
+    """Scrape a web page and extract its text"""
+    response = requests.get(
+        url,
+        headers={
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-        }
-    },
-)
-docs = loader.load()
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    soup = bs4.BeautifulSoup(response.text, "html.parser", parse_only=strainer)
+    return [Document(page_content=soup.get_text(), metadata={"source": url})]
+
+
+docs = load_web_page("https://luochang212.github.io/posts/quick_bi_intro/", bs4_strainer)
 
 assert len(docs) == 1
 # print(f"Total characters: {len(docs[0].page_content)}")
@@ -123,7 +103,7 @@ agent = create_agent(
 )
 
 # Test ReAct Agent
-query = "当前的 Agent 能力，有哪些局限？"
+query = "What are the limitations of the current Agent capabilities?"
 
 for event in agent.stream(
     {"messages": [{"role": "user", "content": query}]},

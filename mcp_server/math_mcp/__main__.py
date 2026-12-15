@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import asyncio
 import os
 
 from . import server
@@ -11,12 +10,13 @@ port = int(os.getenv("PORT", 8001))
 
 def stdio():
     """Stdio entry point for the package."""
-    asyncio.run(server.mcp.run(transport="stdio"))
+    # Note: run() in fastmcp 4.x is a synchronous function (it manages its own event loop), do not wrap it with asyncio.run
+    server.mcp.run(transport="stdio")
 
 
 def http():
     """streamable-http entry point for the package."""
-    asyncio.run(server.mcp.run(transport="http", host=host, port=port, path="/mcp"))
+    server.mcp.run(transport="http", host=host, port=port, path="/mcp")
 
 
 if __name__ == "__main__":
