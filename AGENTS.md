@@ -10,7 +10,7 @@
 
 **Verify before claiming done.** Don't say you ran something if you didn't. If you can't verify, say so.
 
-**Consistency is load-bearing.** When a toolchain decision changes, find every place that assumed the old one — stale config is a bug that hasn't manifested yet. Keep `uv.lock`, the ruff config, and the documented versions in sync.
+**Consistency is load-bearing.** When a toolchain decision changes, find every place that assumed the old one — stale config is a bug that hasn't manifested yet. Keep `uv.lock`, the ruff config, the documented versions, and the Skill (see §Skill Distribution) in sync.
 
 ## What This Project Is
 
@@ -21,7 +21,7 @@ A 14-chapter Jupyter ebook on LangGraph 1.0 (LangChain + LangGraph), covering Re
 - **Tutorial notebooks** — repo root, 14 chapters (`1.quickstart.ipynb` … `14.langgraph_cli.ipynb`)
 - **Gradio app** — `app/`, its own uv project (Dockerfile, docker-compose)
 - **MCP servers** — `mcp_server/`
-- **Agent Skill** — `skills/dive-into-langgraph/`
+- **Agent Skill** — `skills/dive-into-langgraph/` (see §Skill Distribution)
 - **Ebook config** — `myst.yml`
 
 ## Environment & Toolchain
@@ -30,7 +30,7 @@ A 14-chapter Jupyter ebook on LangGraph 1.0 (LangChain + LangGraph), covering Re
 - repo root: `uv sync` — tutorial/notebook dependencies (dev tools `ruff`, `jupyter` included)
 - `app/`: `cd app && uv sync` — the Gradio app
 
-**Prefer latest stable on build.** `uv sync` installs from the lock; when refreshing, prefer latest stable (`uv lock --upgrade-package <name>`). The dev toolchain is latest-stable — e.g. `ruff>=0.16.1`, whose 0.16 line formats Markdown code blocks by default and widened the default lint rules, so the root `.ruff.toml` pins `select = ["E4", "E7", "E9", "F"]` explicitly.
+**Prefer latest stable on build.** `uv sync` installs from the lock; when refreshing, prefer latest stable (`uv lock --upgrade-package <name>`). The dev toolchain is latest-stable — e.g. `ruff>=0.16.7`, whose 0.16 line formats Markdown code blocks by default and widened the default lint rules, so the root `.ruff.toml` pins `select = ["E4", "E7", "E9", "F"]` explicitly.
 
 **`uv.lock` is the source of truth.** It is checked in. Preserve its registry/index when refreshing — never rewrite the whole lock's package URLs.
 
@@ -38,6 +38,15 @@ A 14-chapter Jupyter ebook on LangGraph 1.0 (LangChain + LangGraph), covering Re
 
 **Format:** `ruff format .` — config in the root `.ruff.toml` (`line-length = 100`).
 **Lint:** `ruff check .` — rules `E4/E7/E9/F`.
+**Git hook:** `uv run pre-commit install` once per clone. The versioned hook and CI both run `uv run pre-commit run --all-files`; hooks check but do not rewrite files.
+
+## Skill Distribution
+
+The Skill lives in `skills/dive-into-langgraph/` in this repo, and users install it with `npx skills add luochang212/dive-into-langgraph-en`. The upstream Chinese repo keeps a slim `skills-only` orphan branch ([luochang212/dive-into-langgraph](https://github.com/luochang212/dive-into-langgraph)) so that users can get the Skill without the notebooks, the app, or the docs build; that branch holds only `skills/dive-into-langgraph/`, `README.md`, `.gitignore`, and `img/social-preview.webp`.
+
+This repo does not mirror that orphan branch and ships no sync script — changes here reach users through `main` and the `npx skills add` path above.
+
+**A skill change is not done until the docs are consistent.** After committing anything under `skills/dive-into-langgraph/` (or the `README.md` that documents it), re-read the Skill's own docs and the root README and make the two agree — stale instructions are a bug that hasn't manifested yet.
 
 ## Docs
 

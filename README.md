@@ -8,7 +8,6 @@
   <img src="https://img.shields.io/github/forks/luochang212/dive-into-langgraph-en?style=flat&logo=github" alt="GitHub forks"/>
   <img src="https://img.shields.io/badge/language-English-brightgreen?style=flat" alt="Language"/>
   <a href="https://github.com/luochang212/dive-into-langgraph-en/actions/workflows/ci.yml"><img src="https://github.com/luochang212/dive-into-langgraph-en/actions/workflows/ci.yml/badge.svg?branch=main" alt="ci"/></a>
-  <a href="https://github.com/luochang212/dive-into-langgraph-en/actions/workflows/deploy-book.yml"><img src="https://github.com/luochang212/dive-into-langgraph-en/actions/workflows/deploy-book.yml/badge.svg?branch=main" alt="deploy-book"/></a>
   <a href="https://zread.ai/luochang212/dive-into-langgraph-en"><img src="https://img.shields.io/badge/%E2%80%8B-zread-00b0aa?style=flat&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQuOTYxNTYgMS42MDAxSDIuMjQxNTZDMS44ODgxIDEuNjAwMSAxLjYwMTU2IDEuODg2NjQgMS42MDE1NiAyLjI0MDFWNC45NjAxQzEuNjAxNTYgNS4zMTM1NiAxLjg4ODEgNS42MDAxIDIuMjQxNTYgNS42MDAxSDQuOTYxNTZDNS4zMTUwMiA1LjYwMDEgNS42MDE1NiA1LjMxMzU2IDUuNjAxNTYgNC45NjAxVjIuMjQwMUM1LjYwMTU2IDEuODg2NjQgNS4zMTUwMiAxLjYwMDEgNC45NjE1NiAxLjYwMDFaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00Ljk2MTU2IDEwLjM5OTlIMi4yNDE1NkMxLjg4ODEgMTAuMzk5OSAxLjYwMTU2IDEwLjY4NjQgMS42MDE1NiAxMS4wMzk5VjEzLjc1OTlDMS42MDE1NiAxNC4xMTM0IDEuODg4MSAxNC4zOTk5IDIuMjQxNTYgMTQuMzk5OUg0Ljk2MTU2QzUuMzE1MDIgMTQuMzk5OSA1LjYwMTU2IDE0LjExMzQgNS42MDE1NiAxMy43NTk5VjExLjAzOTlDNS42MDE1NiAxMC42ODY0IDUuMzE1MDIgMTAuMzk5OSA0Ljk2MTU2IDEwLjM5OTlaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik0xMy43NTg0IDEuNjAwMUgxMS4wMzg0QzEwLjY4NSAxLjYwMDEgMTAuMzk4NCAxLjg4NjY0IDEwLjM5ODQgMi4yNDAxVjQuOTYwMUMxMC4zOTg0IDUuMzEzNTYgMTAuNjg1IDUuNjAwMSAxMS4wMzg0IDUuNjAwMUgxMy43NTg0QzE0LjExMTkgNS42MDAxIDE0LjM5ODQgNS4zMTM1NiAxNC4zOTg0IDQuOTYwMVYyLjI0MDFDMTQuMzk4NCAxLjg4NjY0IDE0LjExMTkgMS42MDAxIDEzLjc1ODQgMS42MDAxWiIgZmlsbD0iI2ZmZiIvPgo8cGF0aCBkPSJNNCAxMkwxMiA0TDQgMTJaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00IDEyTDEyIDQiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K&logoColor=ffffff" alt="zread"/></a>
 </div>
 
@@ -47,40 +46,53 @@ This is an open-source e-book project aimed at helping Agent developers quickly 
 ## 2. Installation
 
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
+
+To upgrade to the latest resolvable stable version, run `uv sync --upgrade` in the project directory. The LangGraph CLI the tutorial depends on needs a pre-release transitive dependency on OpenTelemetry.
 
 <details>
   <summary>Dependency List</summary>
 
-  Below is the list of dependencies in `requirements.txt`:
+  The main dependencies declared in `pyproject.toml` are listed below; for the exact versions, `uv.lock` is the source of truth:
 
   ```text
   pydantic
   python-dotenv
   rank-bm25
-  langchain[openai]
-  langchain-community
-  langchain-mcp-adapters
+  langchain[mcp,openai]
   langchain-text-splitters
+  langchain-tavily
   langgraph
   langgraph-cli[inmem]
-  langgraph-supervisor
   langgraph-checkpoint-sqlite
   langgraph-checkpoint-redis
   langmem
   ipynbname
   fastmcp
-  bs4
+  beautifulsoup4
+  requests
   scikit-learn
   supervisor
   jieba
-  dashscope
-  tavily-python
   ddgs
   deepagents
   ```
 </details>
+
+### Code Quality & Git Hook
+
+Install the repository's pre-commit hook after your first clone:
+
+```bash
+uv run pre-commit install
+```
+
+The hook checks repository-wide Ruff formatting and lint before every commit, but it does not rewrite files automatically. Run the same checks CI runs, manually:
+
+```bash
+uv run pre-commit run --all-files
+```
 
 ## 3. Table of Contents
 
@@ -88,20 +100,20 @@ Overview of this tutorial's content:
 
 | No. | Chapter | Main Content |
 | -- | -- | -- |
-| 1 | [Quickstart](./1.quickstart.ipynb) | Create your first ReAct Agent |
-| 2 | [StateGraph](./2.stategraph.ipynb) | Create workflows using StateGraph |
-| 3 | [Middleware](./3.middleware.ipynb) | Use custom middleware to implement four features: budget control, message truncation, sensitive word filtering, and PII detection |
-| 4 | [Human-in-the-loop](./4.human_in_the_loop.ipynb) | Implement human-in-the-loop using built-in HITL middleware |
-| 5 | [Memory](./5.memory.ipynb) | Create short-term and long-term memory |
-| 6 | [Context Engineering](./6.context.ipynb) | Manage context using State, Store, and Runtime |
-| 7 | [MCP Server](./7.mcp_server.ipynb) | Create MCP Server and integrate with LangGraph |
-| 8 | [Supervisor Pattern](./8.supervisor.ipynb) | Two methods to implement Supervisor Pattern: tool-calling and langgraph-supervisor |
-| 9 | [Parallelization](./9.parallelization.ipynb) | How to implement concurrency: node parallelism, `@task` decorator, Map-reduce, and Sub-graphs |
-| 10 | [RAG](./10.rag.ipynb) | Three ways to implement RAG: vector retrieval, keyword retrieval, and hybrid retrieval |
-| 11 | [Web Search](./11.web_search.ipynb) | Implement web search: DashScope, Tavily, and DDGS |
-| 12 | [Deep Agents](./12.deep_agents.ipynb) | Brief introduction to Deep Agents |
-| 13 | [Gradio APP](./13.gradio_app.ipynb) | Develop a streaming conversational Agent application based on Gradio |
-| 14 | [Appendix: Debug Page](./14.langgraph_cli.ipynb) | Introduce the debug page provided by langgraph-cli |
+| 1 | [Quickstart](https://github.com/luochang212/dive-into-langgraph-en/blob/main/1.quickstart.ipynb) | Create your first ReAct Agent |
+| 2 | [StateGraph](https://github.com/luochang212/dive-into-langgraph-en/blob/main/2.stategraph.ipynb) | Create workflows using StateGraph |
+| 3 | [Middleware](https://github.com/luochang212/dive-into-langgraph-en/blob/main/3.middleware.ipynb) | Use custom middleware to implement four features: budget control, message truncation, sensitive word filtering, and PII detection |
+| 4 | [Human-in-the-loop](https://github.com/luochang212/dive-into-langgraph-en/blob/main/4.human_in_the_loop.ipynb) | Implement human-in-the-loop using built-in HITL middleware |
+| 5 | [Memory](https://github.com/luochang212/dive-into-langgraph-en/blob/main/5.memory.ipynb) | Create short-term and long-term memory |
+| 6 | [Context Engineering](https://github.com/luochang212/dive-into-langgraph-en/blob/main/6.context.ipynb) | Manage context using State, Store, and Runtime |
+| 7 | [MCP Server](https://github.com/luochang212/dive-into-langgraph-en/blob/main/7.mcp_server.ipynb) | Create MCP Server and integrate with LangGraph |
+| 8 | [Supervisor Pattern](https://github.com/luochang212/dive-into-langgraph-en/blob/main/8.supervisor.ipynb) | Implement the Supervisor Pattern with tool-calling, plus a brief intro to langgraph-supervisor |
+| 9 | [Parallelization](https://github.com/luochang212/dive-into-langgraph-en/blob/main/9.parallelization.ipynb) | How to implement concurrency: node parallelism, `@task` decorator, Map-reduce, and Sub-graphs |
+| 10 | [RAG](https://github.com/luochang212/dive-into-langgraph-en/blob/main/10.rag.ipynb) | Three ways to implement RAG: vector retrieval, keyword retrieval, and hybrid retrieval |
+| 11 | [Web Search](https://github.com/luochang212/dive-into-langgraph-en/blob/main/11.web_search.ipynb) | Implement web search: DashScope, Tavily, DDGS, and Exa MCP |
+| 12 | [Deep Agents](https://github.com/luochang212/dive-into-langgraph-en/blob/main/12.deep_agents.ipynb) | Brief introduction to Deep Agents |
+| 13 | [Gradio APP](https://github.com/luochang212/dive-into-langgraph-en/blob/main/13.gradio_app.ipynb) | Develop a streaming conversational Agent application based on Gradio |
+| 14 | [Appendix: Debug Page](https://github.com/luochang212/dive-into-langgraph-en/blob/main/14.langgraph_cli.ipynb) | Introduce the debug page provided by langgraph-cli |
 
 > [!NOTE]
 >
@@ -121,9 +133,9 @@ See details: [Appendix: Debug Page](https://www.luochang.ink/dive-into-langgraph
 
 [Chapter 13](https://www.luochang.ink/dive-into-langgraph-en/gradio-app/) open-sources an Agent application implemented with Gradio + LangChain. The effect is shown below. You can add more features to this application and customize your own Agent.
 
-![gradio_app](./app/images/gradio_app.webp)
+![gradio_app](https://github.com/luochang212/dive-into-langgraph-en/blob/main/app/images/gradio_app.webp)
 
-See details: [/app](./app/)
+See details: [App Directory](https://github.com/luochang212/dive-into-langgraph-en/tree/main/app)
 
 ## 6. Further Reading
 

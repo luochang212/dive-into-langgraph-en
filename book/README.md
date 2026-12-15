@@ -1,38 +1,29 @@
-# Jupyter Book
+# MyST Ebook
 
-[Jupyter Book](https://jupyterbook.org/stable/) is a tool for building interactive books from Jupyter Notebooks.
+[MyST](https://mystmd.org/) builds this tutorial directly from the `myst.yml` in the repo root and the Jupyter Notebooks.
 
-Installation:
+Sync the repository environment:
 
 ```bash
-pip install jupyter-book
+uv sync
 ```
 
-Initialize a project:
+Build the HTML and run the CI checks:
 
 ```bash
-jupyter book init
+npx --yes mystmd build --html --ci
 ```
 
-Build a project:
+Preview locally:
 
 ```bash
-jupyter book build
+npx --yes mystmd start
 ```
 
-Start a project:
+Build and preview the static pages:
 
 ```bash
-jupyter book start
+npx --yes mystmd build --html
 
-# Or
-npx mystmd start
-```
-
-Build and preview static pages:
-
-```bash
-npx mystmd build --html
-
-python3 -m http.server 8000 --directory _build/html
+uv run python -m http.server 8000 --directory _build/html
 ```
