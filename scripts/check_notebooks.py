@@ -5,8 +5,10 @@ Catches the failure classes that full execution would, minus the cost
 (no LLM/API calls, no kernel):
 1. Every notebook parses as valid JSON.
 2. Every code cell's source compiles (IPython magic lines skipped).
-3. Every third-party top-level import used in the notebooks is importable
-   — guards against a notebook using a dependency that isn't declared/installed
+3. Every third-party import used in the notebooks is importable, including
+   names imported with `from` and dotted submodule paths (e.g. `langgraph.checkpoint.sqlite`,
+   which requires the separate `langgraph-checkpoint-sqlite` distribution).
+   Guards against a notebook using a dependency that isn't declared/installed
    (e.g. the rank_bm25 gap in 10.rag).
 """
 
@@ -26,19 +28,20 @@ def py_lines(src: str) -> list[str]:
     return [line for line in src.splitlines() if not line.lstrip().startswith(("!", "%"))]
 
 
-def top_level_imports(src: str) -> set[str]:
+def collect_imports(src: str) -> set[tuple[str, str | None]]:
+    """Collect every imported module path, keeping dotted submodules intact."""
     try:
         tree = ast.parse(src)
     except SyntaxError:
         return set()
-    mods: set[str] = set()
+    imports: set[tuple[str, str | None]] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                mods.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            mods.add(node.module.split(".")[0])
-    return mods
+                imports.add((alias.name, None))
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            imports.update((node.module, alias.name) for alias in node.names)
+    return imports
 
 
 notebooks = sorted(ROOT.glob("*.ipynb"))
@@ -66,28 +69,42 @@ for nb in notebooks:
         except SyntaxError as exc:
             errors.append(f"{nb.name}:cell{i}: syntax error — {exc}")
 
-# 3: every third-party top-level import must be importable
+# 3: Validate modules and explicitly imported names using Python import semantics.
 stdlib = set(sys.stdlib_module_names)
-third_party: set[str] = set()
+imports: dict[tuple[str, str | None], str] = {}
 for nb in notebooks:
-    data = json.loads(nb.read_text(encoding="utf-8"))
-    for cell in data.get("cells", []):
+    try:
+        data = json.loads(nb.read_text(encoding="utf-8"))
+    except Exception:
+        continue  # already reported in step 1
+    for i, cell in enumerate(data.get("cells", [])):
         if cell.get("cell_type") != "code":
             continue
         src = "\n".join(py_lines("".join(cell.get("source", []))))
-        third_party |= top_level_imports(src) - stdlib
+        for module, name in collect_imports(src):
+            if module.split(".")[0] not in stdlib:
+                imports.setdefault((module, name), f"{nb.name}:cell{i}")
 
-for mod in sorted(third_party):
+for (module, name), location in sorted(
+    imports.items(), key=lambda item: (item[0][0], item[0][1] or "")
+):
+    statement = f"from {module} import {name}" if name else f"import {module}"
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # third-party libs emit SyntaxWarnings at import
-            importlib.import_module(mod)
-    except ImportError as exc:
-        errors.append(f"import '{mod}' used in notebooks but not importable — {exc}")
+            warnings.simplefilter("ignore")
+            if name is None:
+                importlib.import_module(module)
+            else:
+                imported = __import__(module, fromlist=[name])
+                if name != "*":
+                    getattr(imported, name)
+    except Exception as exc:
+        errors.append(f"{location}: {statement} — {type(exc).__name__}: {exc}")
 
 if errors:
     print("\n".join(errors))
     sys.exit(1)
 print(
-    f"OK: {len(notebooks)} notebooks valid, all cells compile, {len(third_party)} third-party imports available"
+    f"OK: {len(notebooks)} notebooks valid, all cells compile, "
+    f"{len(imports)} third-party imports available"
 )

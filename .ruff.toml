@@ -1,6 +1,7 @@
 # Single source of truth for ruff config across the whole project.
 # app/ no longer carries its own [tool.ruff]; it is managed here to avoid duplication.
 line-length = 100
+extend-exclude = ["skills/dive-into-langgraph/references"]
 
 [lint]
 # Explicitly declare the baseline rule set instead of relying on ruff's

@@ -1,0 +1,13 @@
+# Normalize the whole repository to LF.
+# text=auto: normalize to LF on commit (git auto-detects binary files, so images and
+# databases are left alone);
+# eol=lf: force LF on checkout, so Windows contributors no longer see CRLF.
+* text=auto eol=lf
+
+# Explicitly declared binary files, as a second line of defense against normalization
+*.png binary
+*.webp binary
+*.ico binary
+*.db binary
+*.db-shm binary
+*.db-wal binary
